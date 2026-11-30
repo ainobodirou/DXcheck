@@ -68,3 +68,14 @@ class JobRecord(BaseModel):
     result: str | None = None
     error: str | None = None
     exp_at: int | None = None
+
+
+##LLM 
+
+@dataclass(frozen=True)
+class LLMResponse:
+    content: str
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    finish_reason: str | None = None

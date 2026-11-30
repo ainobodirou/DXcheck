@@ -1,15 +1,28 @@
-from fastapi import FastAPI, HTTPException
-from config import Q_PUT_TIMEOUT,Q_SIZE
+from config import Q_PUT_TIMEOUT,Q_SIZE, LITELLM_API_KEY, LITELLM_BASE_URL, LITELLM_MODEL
 from models import SBOMReviewJob, SBOMReviewRequest
+from llmclient import LLMclient
 from jobstore import JobStore
 from task_queue import TaskQueue
-from fastapi import Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException
 from auth import authenticate
+from httpx import AsyncClient
 import asyncio
 
 task_queue = TaskQueue(Q_SIZE,Q_PUT_TIMEOUT)
 job_store = JobStore()
 app = FastAPI()
+
+http_client = AsyncClient(
+    base_url=LITELLM_BASE_URL,
+    headers={
+        "Authentication": f"Bearer {LITELLM_API_KEY}"
+    },
+    timeout = 60,
+    follow_redirects=False,
+    verify=False,
+    trust_env=False
+)
+
 
 @app.post("/reviews", status_code=202)
 async def submit_review(
