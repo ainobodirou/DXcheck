@@ -64,7 +64,7 @@ class SBOMReviewRequest(BaseModel):
 class JobRecord(BaseModel):
     job_id: UUID 
     repository_id: str
-    status: Status.QUEUED
+    status: Status = Status.QUEUED
     result: str | None = None
     error: str | None = None
     exp_at: int | None = None

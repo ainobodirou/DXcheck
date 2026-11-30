@@ -1,0 +1,228 @@
+
+import pytest
+from graph_builder import GraphBuilder
+
+
+def make_component(name: str, version: str) -> dict:
+    return {
+        "bom-ref": f"{name}=={version}",
+        "name": name,
+        "version": version,
+        "purl": f"pkg:pypi/{name}@{version}"
+    }
+
+
+def test_build_extract_nodes():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [
+            make_component("click", "8.1.8")
+        ],
+        "dependencies": []
+    }
+
+    graph = builder.build(sbom)
+
+    assert len(graph.nodes) == 1
+
+    node = graph.nodes["click==8.1.8"]
+
+    assert node.name == "click"
+    assert node.version == "8.1.8"
+    assert node.purl == "pkg:pypi/click@8.1.8"
+    assert node.bom_ref == "click==8.1.8"
+    assert graph.edges == set()
+
+
+def test_get_directed_edges():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [
+            make_component("package-a", "1.0.0"),
+            make_component("package-b", "2.0.0")
+        ],
+        "dependencies": [
+            {
+                "ref": "package-a==1.0.0",
+                "dependsOn": ["package-b==2.0.0"]
+            }
+        ]
+    }
+
+    graph = builder.build(sbom)
+
+    assert graph.edges == {
+        ("package-a==1.0.0", "package-b==2.0.0")
+    }
+
+
+def test_edges_missing_target():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [
+            make_component("package-a", "1.0.0")
+        ],
+        "dependencies": [
+            {
+                "ref": "package-a==1.0.0",
+                "dependsOn": ["package-b==2.0.0"]
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError):
+        builder.build(sbom)
+
+
+def test_edges_missing_source():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [
+            make_component("package-b", "2.0.0")
+        ],
+        "dependencies": [
+            {
+                "ref": "package-a==1.0.0",
+                "dependsOn": ["package-b==2.0.0"]
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError):
+        builder.build(sbom)
+
+
+def test_multiple_deps():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [
+            make_component("package-a", "3.0.0"),
+            make_component("package-b", "2.0.0"),
+            make_component("package-c", "1.0.0"),
+            make_component("package-d", "1.0.0")
+        ],
+        "dependencies": [
+            {
+                "ref": "package-b==2.0.0",
+                "dependsOn": [
+                    "package-d==1.0.0",
+                    "package-a==3.0.0"
+                ]
+            },
+            {
+                "ref": "package-c==1.0.0",
+                "dependsOn": [
+                    "package-a==3.0.0",
+                    "package-b==2.0.0"
+                ]
+            }
+        ]
+    }
+
+    graph = builder.build(sbom)
+
+    assert len(graph.nodes) == 4
+
+    assert graph.edges == {
+        ("package-b==2.0.0", "package-d==1.0.0"),
+        ("package-b==2.0.0", "package-a==3.0.0"),
+        ("package-c==1.0.0", "package-a==3.0.0"),
+        ("package-c==1.0.0", "package-b==2.0.0")
+    }
+
+
+def test_missing_depends_on():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [
+            make_component("click", "8.1.8")
+        ],
+        "dependencies": [
+            {"ref": "click==8.1.8"}
+        ]
+    }
+
+    graph = builder.build(sbom)
+
+    assert len(graph.nodes) == 1
+    assert graph.edges == set()
+
+
+def test_missing_dependencies_array():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [
+            make_component("click", "8.1.8")
+        ]
+    }
+
+    graph = builder.build(sbom)
+
+    assert len(graph.nodes) == 1
+    assert graph.edges == set()
+
+
+def test_empty_graph():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [],
+        "dependencies": []
+    }
+
+    graph = builder.build(sbom)
+
+    assert graph.nodes == {}
+    assert graph.edges == set()
+
+
+@pytest.mark.parametrize(
+    "missing_field",
+    ["bom-ref", "name", "version", "purl"]
+)
+def test_missing_required_component_field(missing_field):
+    builder = GraphBuilder()
+
+    component = make_component("click", "8.1.8")
+    del component[missing_field]
+
+    sbom = {
+        "components": [component],
+        "dependencies": []
+    }
+
+    with pytest.raises(KeyError):
+        builder.build(sbom)
+
+
+def test_duplicate_edges_are_deduplicated():
+    builder = GraphBuilder()
+
+    sbom = {
+        "components": [
+            make_component("package-a", "1.0.0"),
+            make_component("package-b", "1.0.0")
+        ],
+        "dependencies": [
+            {
+                "ref": "package-a==1.0.0",
+                "dependsOn": [
+                    "package-b==1.0.0",
+                    "package-b==1.0.0"
+                ]
+            }
+        ]
+    }
+
+    graph = builder.build(sbom)
+
+    assert graph.edges == {
+        ("package-a==1.0.0", "package-b==1.0.0")
+    }
