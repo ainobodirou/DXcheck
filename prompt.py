@@ -12,4 +12,3 @@ def build_review_prompt(diff: GraphDiff) -> str:
     Dependency changes:
     {json.dumps(asdict(diff), indent=2)}
     """
-
