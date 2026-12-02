@@ -7,22 +7,19 @@ class TaskQueue:
         self._put_timeout = put_timeout
 
 
+    async def submit(self, job: SBOMReviewJob) -> None:
+        try:
+            async with asyncio.timeout(self._put_timeout):
+                await self._queue.put(job)
 
-async def submit(self, job: SBOMReviewJob) -> None:
-    try:
-        async with asyncio.timeout(self._put_timeout):
-            await self._queue.put(job)
-
-    except TimeoutError as exc:
-        raise TimeoutError("Task queue timed out") from exc
+        except TimeoutError as exc:
+            raise TimeoutError("Task queue timed out") from exc
 
 
-async def dequeue(self,) -> SBOMReviewJob:
-     return await self._queue.get()
+    async def dequeue(self,) -> SBOMReviewJob:
+        return await self._queue.get()
+
+    def task_done(self) -> None:
+        self.task_done()
          
-
-
-async def mark_complete(self,):
-    ## mark the status of the queue
-    return
 
