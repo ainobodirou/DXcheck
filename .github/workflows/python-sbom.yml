@@ -3,11 +3,12 @@ name: Generate Python SBOMs
 on:
   workflow_call:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   generate-sboms:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Check out the PR head
@@ -17,40 +18,74 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Export requirements for both revisions
+      - name: Extract lockfiles from both revisions
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          set -euo pipefail
+
           merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+
           printf 'Comparing %s to %s\n' "$merge_base" "$HEAD_SHA"
 
-          mkdir -p "$RUNNER_TEMP/sbom-output"
-          git show "${merge_base}:requirements.txt" > "$RUNNER_TEMP/sbom-output/base-requirements.txt"
-          git show "${HEAD_SHA}:requirements.txt" > "$RUNNER_TEMP/sbom-output/head-requirements.txt"
+          OUTPUT="$RUNNER_TEMP/sbom-output"
 
+          mkdir -p "$OUTPUT/base" "$OUTPUT/head"
+
+          extract_lockfiles() {
+            local revision="$1"
+            local destination="$2"
+
+            if git cat-file -e "${revision}:poetry.lock" 2>/dev/null \
+              && git cat-file -e "${revision}:pyproject.toml" 2>/dev/null; then
+
+              git show "${revision}:poetry.lock" \
+                > "$destination/poetry.lock"
+
+              git show "${revision}:pyproject.toml" \
+                > "$destination/pyproject.toml"
+
+            else
+              echo "::error::Unsupported or missing dependency lockfile."
+              exit 1
+            fi
+          }
+
+          extract_lockfiles "$merge_base" "$OUTPUT/base"
+          extract_lockfiles "$HEAD_SHA" "$OUTPUT/head"
+      
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-
-      - name: Generate base and head SBOMs
+      
+      - name: Install SBOM generation tooling
         shell: bash
         working-directory: ${{ runner.temp }}/sbom-output
         run: |
+          set -euo pipefail
+
           python -m venv .venv-tools
-          .venv-tools/bin/python -m pip install 'pip>=22.3' 'cyclonedx-bom==9.0.0'
 
-          python -m venv --without-pip .venv-base
-          python -m venv --without-pip .venv-head
-          .venv-tools/bin/python -m pip --python .venv-base install -r base-requirements.txt
-          .venv-tools/bin/python -m pip --python .venv-head install -r head-requirements.txt
+          .venv-tools/bin/python -m pip install \
+            --only-binary=:all: \
+            'cyclonedx-bom==9.0.0'
+        
+      - name: Statically generate base and head SBOMs
+        shell: bash
+        working-directory: ${{ runner.temp }}/sbom-output
+        run: |
+          set -euo pipefail
 
-          .venv-tools/bin/cyclonedx-py environment .venv-base/bin/python \
-            --output-format JSON --output-file base.json
-          .venv-tools/bin/cyclonedx-py environment .venv-head/bin/python \
-            --output-format JSON --output-file head.json
+          .venv-tools/bin/cyclonedx-py poetry ./base \
+            --output-format JSON \
+            --output-file base.json
+
+          .venv-tools/bin/cyclonedx-py poetry ./head \
+            --output-format JSON \
+            --output-file head.json
 
       - name: Upload the SBOM pair
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -61,3 +96,138 @@ jobs:
             ${{ runner.temp }}/sbom-output/head.json
           if-no-files-found: error
           overwrite: true
+
+  submit-review:
+    runs-on: ubuntu-latest
+    needs: generate-sboms
+    timeout-minutes: 10
+    
+    if: github.event.pull_request.head.repo.full_name == github.repository
+
+    permissions:
+      id-token: write
+      pull-requests: write
+
+    env:
+      DXCHECK_API_URL: "https://your-backend-domain"
+      OIDC_AUDIENCE: "dxcheck"
+
+    steps:
+      - name: Download SBOM artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: python-sboms
+          path: ${{ runner.temp }}/sbom-output
+
+      - name: Prepare review request
+        shell: bash
+        working-directory: ${{ runner.temp }}/sbom-output
+        run: |
+          jq -n \
+            --slurpfile base base.json \
+            --slurpfile head head.json \
+            '{
+              base_sbom: $base[0],
+              head_sbom: $head[0]
+            }' > request.json
+      - name: Authenticate and submit review
+        id: submit
+        shell: bash
+        working-directory: ${{ runner.temp }}/sbom-output
+        run: |
+          set -euo pipefail
+
+          oidc_token=$(curl --fail --silent --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}" \
+            | jq -er '.value | strings | select(length > 0)')
+
+          echo "::add-mask::$oidc_token"
+
+          response=$(curl --fail --silent --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            -X POST "${DXCHECK_API_URL}/reviews" \
+            -H "Authorization: Bearer $oidc_token" \
+            -H "Content-Type: application/json" \
+            --data-binary @request.json)
+
+          job_id=$(jq -er '.job_id | strings | select(length > 0)' <<< "$response")
+
+          printf 'job_id=%s\n' "$job_id" >> "$GITHUB_OUTPUT"
+          printf 'Review submitted. Job ID: %s\n' "$job_id"
+      - name: Polling loop
+        id: poll
+        shell: bash
+        working-directory: ${{ runner.temp }}/sbom-output
+        env:
+          JOB_ID: ${{ steps.submit.outputs.job_id }}
+        run: |          
+          set -euo pipefail
+          POLL_INTERVAL=5
+          POLL_TIMEOUT=300
+          deadline=$((SECONDS + POLL_TIMEOUT))
+          while (( SECONDS < deadline )); do
+            oidc_token=$(curl --fail --silent --show-error \
+              --connect-timeout 10 \
+              --max-time 15 \
+              -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}" \
+              | jq -er '.value | strings | select(length > 0)')
+            echo "::add-mask::$oidc_token"
+            response=$(curl --fail --silent --show-error \
+              --connect-timeout 10 \
+              --max-time 15 \
+              -H "Authorization: Bearer $oidc_token" \
+              "${DXCHECK_API_URL}/reviews/${JOB_ID}")
+            status=$(jq -er '.status' <<< "$response")
+            echo "Job status: $status"
+            case "$status" in
+              completed)
+                jq -er '.result | strings | select(length > 0)' \
+                  <<< "$response" > review.md
+                echo "Review successfully retrieved."
+                exit 0
+                ;;
+              failed)
+                echo "::error::DXcheck job processing failed."
+                exit 1
+                ;;
+              queued|processing)
+                sleep "$POLL_INTERVAL"
+                ;;
+              *)
+                echo "::error::Unexpected job status."
+                exit 1
+                ;;
+            esac
+          done
+          echo "::error::Review polling deadline exceeded."
+          exit 1
+      - name: Publish DX Review
+        shell: bash
+        working-directory: $"{{ runner.temp }}/sbom-output"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number}}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          gh pr comment "$PR_NUMBER" \
+            --repo "$REPOSITORY" \
+            --body-file review.md
+
+
+
+      
+      
+
+
+
+
+
+        
+  
