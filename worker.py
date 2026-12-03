@@ -33,9 +33,9 @@ class Worker:
         while True:
             job = await self._queue.dequeue()
             try:
-                await self.process_jpb(job)
+                await self.process_job(job)
             except asyncio.CancelledError:
-                self._store.fail(job.job_id, "Jobb processing cancelled")
+                self._store.fail(job.job_id, "Job processing cancelled")
                 raise
             except Exception:
                 logger.exception("Job %s failed", job.job_id)

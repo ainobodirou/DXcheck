@@ -53,7 +53,7 @@ class Status(Enum):
 
 class SBOMReviewJob(BaseModel):
     job_id: UUID = Field(default_factory=uuid4)
-    repostiry_id: str
+    repository_id: str
     base_sbom: dict
     head_sbom: dict
 
