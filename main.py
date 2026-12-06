@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
         },
         timeout = 60,
         follow_redirects= True,
-        erify = False,
+        verify = False,
         trust_env=False
         ) as http_client:
         diff_service = DiffService()
