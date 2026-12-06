@@ -37,7 +37,7 @@ def authenticate(credentials: HTTPAuthorizationCredentials = Depends(security)) 
     except PyJWKClientConnectionError:
         raise HTTPException(503, "Identitiy provider unavailable")
     except PyJWTError:
-        raise HTTPException(401, "Invalid token", headers= {"WWW-Authenticate: Bearer"})
+        raise HTTPException(401, "Invalid token", headers= {"WWW-Authenticate": "Bearer"})
     if not authorize(claims):
         raise HTTPException(403, "Unauthorized Access")
     return claims
