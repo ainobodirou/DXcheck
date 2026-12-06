@@ -25,7 +25,7 @@ def validate(token: str) -> dict:
 
 def authorize(claims: dict) -> bool:
     return (
-        claims.get("repostiory_id") in ALLOWED_REPOSITORIES
+        claims.get("repository_id") in ALLOWED_REPOSITORIES
         and claims.get("job_workflow_ref") == TRUSTED_WORKFLOW
         and claims.get("event_name") == "pull_request"
     )

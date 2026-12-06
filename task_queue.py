@@ -2,7 +2,7 @@ import asyncio
 from models import SBOMReviewJob
 
 class TaskQueue:
-    def __init__(self, maxsize: int, put_timeout: int, get_timeout: int):
+    def __init__(self, maxsize: int, put_timeout: int):
         self._queue = asyncio.Queue(maxsize=maxsize)
         self._put_timeout = put_timeout
 

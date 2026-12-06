@@ -1,0 +1,13 @@
+.venv/
+.git/
+.github/
+.env
+.env.*
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.vscode/
+.DS_Store
+tests/
+*.private-key.pem
+.venv-*

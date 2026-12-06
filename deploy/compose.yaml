@@ -1,0 +1,23 @@
+services:
+  dxcheck:
+    build:
+      context: ..
+      dockerfile: deploy/dxcheck.dockerfile
+    image: dxcheck:local
+    container_name: dxcheck
+    env_file:
+      - ../.env
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - inference-network
+    
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    restart: unless-stopped
+
+networks:
+  inference-network:
+    external: true

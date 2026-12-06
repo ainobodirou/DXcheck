@@ -28,7 +28,7 @@ async def lifespan(app: FastAPI):
         follow_redirects= True,
         erify = False,
         trust_env=False
-    ) as http_client:
+        ) as http_client:
         diff_service = DiffService()
         llm_client = LLMclient(http_client, LITELLM_MODEL)
         graph = GraphBuilder()
@@ -43,19 +43,23 @@ async def lifespan(app: FastAPI):
         app.state.job_store = job_store
 
         worker_task = asyncio.create_task(worker.run())
-    try:
-        yield
-    finally:
-        worker_task.cancel()
         try:
-            await worker_task
-        except asyncio.CancelledError:
-            pass
+            yield
         finally:
-            await http_client.aclose()
+            worker_task.cancel()
+            try:
+                await worker_task
+            except asyncio.CancelledError:
+                pass
+            finally:
+                await http_client.aclose()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan,
+              docs_url=None,
+              redoc_url=None,
+              openapi_url=None,
+              max_body_size = 10 * 1024 * 1024)
 
 
 
