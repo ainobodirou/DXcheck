@@ -102,7 +102,7 @@ jobs:
     needs: generate-sboms
     timeout-minutes: 10
     
-    if: ${{ false }} ##github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
 
     permissions:
       id-token: write
