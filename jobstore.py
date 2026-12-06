@@ -12,7 +12,7 @@ class JobStore:
         id = job.job_id
         record = JobRecord(
             job_id = id,
-            repository_id= job.repostiry_id
+            repository_id= job.repository_id
         )
         self._jobs[id] = record
         
