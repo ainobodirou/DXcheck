@@ -109,7 +109,7 @@ jobs:
       pull-requests: write
 
     env:
-      DXCHECK_API_URL: "https://your-backend-domain"
+      DXCHECK_API_URL: "https://homeserver.tail40e98c.ts.net"
       OIDC_AUDIENCE: "dxcheck"
 
     steps:
