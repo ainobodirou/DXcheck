@@ -208,7 +208,7 @@ jobs:
           exit 1
       - name: Publish DX Review
         shell: bash
-        working-directory: $"{{ runner.temp }}/sbom-output"
+        working-directory: "${{ runner.temp }}/sbom-output"
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number}}
