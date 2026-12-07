@@ -1,6 +1,8 @@
 
 import pytest
+from diff_service import DiffService
 from graph_builder import GraphBuilder
+from models import ChangeType, EdgeChanges
 
 
 def make_component(name: str, version: str) -> dict:
@@ -226,3 +228,45 @@ def test_duplicate_edges_are_deduplicated():
     assert graph.edges == {
         ("package-a==1.0.0", "package-b==1.0.0")
     }
+
+
+@pytest.mark.parametrize("root_in_components", [False, True])
+def test_generated_sbom_includes_application_root(root_in_components):
+    sbom = {
+        "metadata": {
+            "component": {
+                "bom-ref": "dxcheck-test",
+                "name": "dxcheck-test",
+                "version": "0.1.0",
+            }
+        },
+        "components": [
+            {**make_component("click", "8.1.7"), "bom-ref": "click@8.1.7"},
+            {**make_component("colorama", "0.4.6"), "bom-ref": "colorama@0.4.6"},
+        ],
+        "dependencies": [
+            {"ref": "click@8.1.7", "dependsOn": ["colorama@0.4.6"]},
+            {"ref": "colorama@0.4.6"},
+            {"ref": "dxcheck-test", "dependsOn": ["click@8.1.7"]},
+        ],
+    }
+    if root_in_components:
+        sbom["components"].append(sbom["metadata"]["component"])
+
+    graph = GraphBuilder().build(sbom)
+
+    assert set(graph.nodes) == {"dxcheck-test", "click@8.1.7", "colorama@0.4.6"}
+    assert graph.nodes["dxcheck-test"].purl == "pkg:generic/dxcheck-test"
+    assert graph.edges == {
+        ("dxcheck-test", "click@8.1.7"),
+        ("click@8.1.7", "colorama@0.4.6"),
+    }
+
+    sbom["dependencies"][-1]["dependsOn"].append("colorama@0.4.6")
+    head = GraphBuilder().build(sbom)
+    diff = DiffService().get_diff(graph, head)
+
+    assert diff.node_changes == []
+    assert diff.edge_changes == [
+        EdgeChanges("pkg:generic/dxcheck-test", "pkg:pypi/colorama", ChangeType.ADDED)
+    ]

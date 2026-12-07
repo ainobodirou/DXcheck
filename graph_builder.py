@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from models import Component, DependencyGraph
 
 class GraphBuilder:
@@ -7,7 +9,20 @@ class GraphBuilder:
         self, sbom: dict
     ) -> dict[str, Component]:
         nodes: dict[str, Component] = {}
-        for c in sbom["components"]:
+        root = sbom.get("metadata", {}).get("component", {})
+        root_ref = root.get("bom-ref")
+        if root_ref is not None:
+            name = root["name"]
+            nodes[root_ref] = Component(
+                bom_ref=root_ref,
+                purl=root.get("purl") or f"pkg:generic/{quote(name, safe='')}",
+                name=name,
+                version=root.get("version", ""),
+            )
+
+        for c in sbom.get("components", []):
+            if c["bom-ref"] == root_ref:
+                continue
             component = Component(
                 bom_ref=c["bom-ref"],
                 purl=c["purl"],
@@ -15,7 +30,8 @@ class GraphBuilder:
                 version=c["version"]
                 )
             nodes[component.bom_ref] = component
-        return nodes 
+
+        return nodes
 
     def _extract_edges(
         self, sbom: dict
@@ -24,11 +40,11 @@ class GraphBuilder:
         for d in sbom.get("dependencies", []):
             source = d["ref"]
             for target in d.get("dependsOn", []):
-                edges.add((source,target))
+                edges.add((source, target))
         return edges
 
     def build(self, sbom: dict) -> DependencyGraph:
-        nodes= self._extract_nodes(sbom)
+        nodes = self._extract_nodes(sbom)
         edges = self._extract_edges(sbom)
 
         self._validate_graph(nodes, edges)
