@@ -1,4 +1,4 @@
-name: Generate Python SBOMs
+name: Generate dependency SBOMs
 
 on:
   workflow_call:
@@ -18,7 +18,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Extract lockfiles from both revisions
+      - name: Extract both revisions
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -27,65 +27,40 @@ jobs:
           set -euo pipefail
 
           merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          output="$RUNNER_TEMP/sbom-output"
+          mkdir -p "$output/base" "$output/head"
+          git archive "$merge_base" | tar -xf - -C "$output/base"
+          git archive "$HEAD_SHA" | tar -xf - -C "$output/head"
 
-          printf 'Comparing %s to %s\n' "$merge_base" "$HEAD_SHA"
-
-          OUTPUT="$RUNNER_TEMP/sbom-output"
-
-          mkdir -p "$OUTPUT/base" "$OUTPUT/head"
-
-          extract_lockfiles() {
-            local revision="$1"
-            local destination="$2"
-
-            if git cat-file -e "${revision}:poetry.lock" 2>/dev/null \
-              && git cat-file -e "${revision}:pyproject.toml" 2>/dev/null; then
-
-              git show "${revision}:poetry.lock" \
-                > "$destination/poetry.lock"
-
-              git show "${revision}:pyproject.toml" \
-                > "$destination/pyproject.toml"
-
-            else
-              echo "::error::Unsupported or missing dependency lockfile."
-              exit 1
-            fi
-          }
-
-          extract_lockfiles "$merge_base" "$OUTPUT/base"
-          extract_lockfiles "$HEAD_SHA" "$OUTPUT/head"
-      
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      
-      - name: Install SBOM generation tooling
+      - name: Download Syft
         shell: bash
-        working-directory: ${{ runner.temp }}/sbom-output
         run: |
           set -euo pipefail
 
-          python -m venv .venv-tools
+          archive=syft_1.57.2_linux_amd64.tar.gz
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location \
+            "https://github.com/anchore/syft/releases/download/v1.57.2/$archive" \
+            --output "$archive"
+          printf '%s  %s\n' \
+            ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b "$archive" \
+            | sha256sum --check
+          tar -xzf "$archive" syft
 
-          .venv-tools/bin/python -m pip install \
-            --only-binary=:all: \
-            'cyclonedx-bom==9.0.0'
-        
       - name: Statically generate base and head SBOMs
         shell: bash
         working-directory: ${{ runner.temp }}/sbom-output
+        env:
+          PROJECT_NAME: ${{ github.event.repository.name }}
+          SYFT_CHECK_FOR_APP_UPDATE: 'false'
         run: |
           set -euo pipefail
 
-          .venv-tools/bin/cyclonedx-py poetry ./base \
-            --output-format JSON \
-            --output-file base.json
-
-          .venv-tools/bin/cyclonedx-py poetry ./head \
-            --output-format JSON \
-            --output-file head.json
+          for revision in base head; do
+            "$RUNNER_TEMP/syft" scan "dir:./$revision" \
+              --source-name "$PROJECT_NAME" \
+              --output "cyclonedx-json=$revision.json"
+          done
 
       - name: Upload the SBOM pair
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

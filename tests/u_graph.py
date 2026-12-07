@@ -270,3 +270,35 @@ def test_generated_sbom_includes_application_root(root_in_components):
     assert diff.edge_changes == [
         EdgeChanges("pkg:generic/dxcheck-test", "pkg:pypi/colorama", ChangeType.ADDED)
     ]
+
+
+def test_syft_inventory_and_duplicate_package_refs():
+    click = make_component("click", "8.1.7")
+    colorama = make_component("colorama", "0.4.6")
+    sbom = {
+        "metadata": {"component": {"type": "file", "bom-ref": "source", "name": "dxcheck-test"}},
+        "components": [
+            click,
+            {**click, "bom-ref": "duplicate"},
+            make_component("click", "8.1.8"),
+            colorama,
+            {"type": "file", "bom-ref": "lock", "name": "poetry.lock"},
+            {
+                "type": "library",
+                "bom-ref": "workflow",
+                "name": "workflow.yml",
+                "properties": [{"name": "syft:package:type", "value": "github-action-workflow"}],
+            },
+        ],
+        "dependencies": [
+            {"ref": "source", "dependsOn": ["duplicate", "workflow"]},
+            {"ref": "duplicate", "dependsOn": ["colorama==0.4.6", "lock"]},
+            {"ref": "lock", "dependsOn": ["click==8.1.7"]},
+        ],
+    }
+
+    graph = GraphBuilder().build(sbom)
+
+    assert set(graph.nodes) == {"source", "click==8.1.7", "click==8.1.8", "colorama==0.4.6"}
+    assert graph.nodes["source"].purl == "pkg:generic/dxcheck-test"
+    assert graph.edges == {("source", "click==8.1.7"), ("click==8.1.7", "colorama==0.4.6")}
