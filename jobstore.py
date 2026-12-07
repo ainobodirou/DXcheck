@@ -36,7 +36,7 @@ class JobStore:
         record.status = Status.FAILED
         record.exp_at = int(time.time()) + JOB_TTL
 
-    def mark_processing(self, job_id: UUID, error: str) -> None:
+    def mark_processing(self, job_id: UUID) -> None:
         record = self._jobs[job_id]
         record.status = Status.PROCESSING
 

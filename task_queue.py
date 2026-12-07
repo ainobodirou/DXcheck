@@ -20,6 +20,6 @@ class TaskQueue:
         return await self._queue.get()
 
     def task_done(self) -> None:
-        self.task_done()
+        self._queue.task_done()
          
 

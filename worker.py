@@ -48,7 +48,7 @@ class Worker:
                 self._queue.task_done()
 
     async def process_job(self,job: SBOMReviewJob):
-        self._store.mark_processing(job.job_id)
+        self._store.mark_processing(job.job_id, error)
 
         head = self._graph.build(job.head_sbom)
         base = self._graph.build(job.base_sbom)
