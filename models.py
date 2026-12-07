@@ -48,7 +48,7 @@ class Status(Enum):
     QUEUED = "queued"
     PROCESSING = "processing"
     FAILED = "failed"
-    COMPLETED = "comleted"
+    COMPLETED = "completed"
 
 
 class SBOMReviewJob(BaseModel):
